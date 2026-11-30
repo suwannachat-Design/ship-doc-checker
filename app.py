@@ -608,6 +608,9 @@ IGNORE_RULES = [
         re.compile(r"\(\s*TOTAL\b[^)]*\)", re.I),                       # อยู่ในวงเล็บ
         re.compile(r"\bTOTAL\s*:?\s*[A-Z0-9\- ]+?\s+ONLY\b\)?", re.I),   # ไม่มีวงเล็บแต่ลงท้ายด้วย ONLY
     ]),
+    ("FREIGHT COLLECT (เป็นเงื่อนไขการชำระค่าระวาง Term of payment ไม่เกี่ยวกับข้อมูลสินค้า)", [
+        re.compile(r"\"?\s*FREIGHT\s+COLLECT\s*\"?", re.I),
+    ]),
     ("DESTINATION LOCAL CHARGES / D/O", [
         re.compile(r"DESTINATION\s+LOCAL\s+CHARGES?\s*:?\s*(?:D\s*/\s*O\s*:?[^\n]*)?", re.I),
     ]),
