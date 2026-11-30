@@ -46,9 +46,22 @@ THEMES = {
 }
 
 APP_CSS = """
-@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap');
 
 :root { --card-shadow: 0 1px 2px var(--shadow), 0 4px 14px var(--shadow); }
+
+/* ---------- ฟอนต์ไทยแบบไม่มีหัว (loopless) ใช้ทั้งแอป ---------- */
+.stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea, .stApp button, .stApp select,
+.stApp td, .stApp th, .stApp [data-testid="stMarkdownContainer"], .stApp [data-testid="stWidgetLabel"],
+.stApp [data-baseweb] input, .stApp [data-baseweb] textarea {
+    font-family: 'Noto Sans Thai', 'Prompt', sans-serif !important;
+}
+.stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5, .stApp h6 {
+    font-family: 'Prompt', 'Noto Sans Thai', sans-serif !important;
+}
+/* ช่องที่ใช้ฟอนต์ monospace ให้ตัวไทยตกมาใช้ฟอนต์ไม่มีหัวด้วย */
+.stApp .diffbox, .stApp .rtable td.rt-val, .stApp [data-testid="stCode"] pre, .stApp [data-testid="stCode"] code {
+    font-family: 'Source Code Pro', Consolas, 'Noto Sans Thai', monospace !important;
+}
 html { font-size: 17px; }
 
 /* ---------- พื้นหลัง / ตัวหนังสือ ---------- */
@@ -185,7 +198,7 @@ button[kind="secondary"]:hover, .stDownloadButton button:hover { color: var(--ac
 .callout.bad  { background: var(--bad-bg);  color: var(--bad-fg);  border: 1px solid var(--bad-bd); }
 .callout.warn { background: var(--warn-bg); color: var(--warn-fg); border: 1px solid var(--warn-bd); }
 .diffbox {
-    font-family: 'Source Code Pro', Consolas, 'Courier New', monospace; font-size: .92rem; line-height: 1.7;
+    font-family: 'Source Code Pro', Consolas, 'Noto Sans Thai', monospace; font-size: .92rem; line-height: 1.7;
     white-space: pre-wrap; word-break: break-word; padding: 1rem; border-radius: 12px;
     background: var(--code-bg); border: 1px solid var(--border); color: var(--text);
 }
@@ -201,7 +214,7 @@ button[kind="secondary"]:hover, .stDownloadButton button:hover { color: var(--ac
 .rtable td { padding: 10px 16px; border-bottom: 1px solid var(--border); color: var(--text); vertical-align: middle; }
 .rtable tr:last-child td { border-bottom: none; }
 .rtable td.rt-label { font-weight: 600; white-space: nowrap; color: var(--navy); }
-.rtable td.rt-val { font-family: 'Source Code Pro', Consolas, 'Courier New', monospace; font-size: .88rem; word-break: break-word; }
+.rtable td.rt-val { font-family: 'Source Code Pro', Consolas, 'Noto Sans Thai', monospace; font-size: .88rem; word-break: break-word; }
 .rtable td.rt-st { text-align: right; white-space: nowrap; }
 .rtable tr.rt-bad td  { background: var(--bad-bg); }
 .rtable tr.rt-near td { background: var(--warn-bg); }
@@ -223,7 +236,9 @@ def _save_theme():
 
 
 _theme = "dark" if st.session_state.get("theme_mode") == DARK_LABEL else "light"
-st.markdown("<style>:root{" + THEMES[_theme] + "}" + APP_CSS + "</style>", unsafe_allow_html=True)
+# @import ต้องอยู่หน้าสุดของ <style> ไม่งั้นเบราว์เซอร์จะข้าม (ฟอนต์ไม่มีหัวเลยไม่โหลด)
+FONT_IMPORT = "@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap');"
+st.markdown("<style>" + FONT_IMPORT + ":root{" + THEMES[_theme] + "}" + APP_CSS + "</style>", unsafe_allow_html=True)
 
 # ปุ่มวางภาพเป็นส่วนเสริมที่วาดพื้นหลังเองตามธีม config (ดำเมื่อเปิดจาก start_dark) CSS ภายนอกแตะไม่ถึง
 # จึงใช้สคริปต์เล็กๆ ทำให้พื้นหลังข้างในโปร่งใส (iframe เป็น origin เดียวกับแอป เข้าถึงได้)
@@ -628,10 +643,11 @@ FREIGHT_COLLECT_RULE = (
     [re.compile(r"\"?\s*FREIGHT\s+COLLECT\s*\"?", re.I)],
 )
 CONTAINER_LINE_RULE = (
-    "CONTAINER NO.: ... (เป็นเลขตู้ ไม่เกี่ยวกับข้อมูลในช่อง Shipping Marks)",
+    "CONTAINER NO. (เป็นเลขตู้ ไม่เกี่ยวกับข้อมูลในช่อง Shipping Marks และ Description)",
     [re.compile(
-        r"CONTAINER\s*(?:NO\.?|NUMBER|NOS?\.?)?\s*:?\s*[A-Z]{4}\s?\d{6,7}"
-        r"(?:\s*[/,&]\s*[A-Z]{0,4}\s?\d{4,7}[A-Z0-9]*)*", re.I)],
+        r"CONTAINER\s*(?:NOS?\.?|NUMBERS?)\s*[:.\-]?"  # ป้ายชื่อ "CONTAINER NO.:" เฉยๆ ก็ข้าม
+        r"(?:\s*[A-Z]{4}\s?\d{6,7}"                       # ถ้ามีเลขตู้ตามมาก็ข้ามด้วย
+        r"(?:\s*[/,&]\s*[A-Z]{0,4}\s?\d{4,7}[A-Z0-9]*)*)?", re.I)],
 )
 
 IGNORE_RULES = [
@@ -640,6 +656,7 @@ IGNORE_RULES = [
         re.compile(r"\bTOTAL\s*:?\s*[A-Z0-9\- ]+?\s+ONLY\b\)?", re.I),   # ไม่มีวงเล็บแต่ลงท้ายด้วย ONLY
     ]),
     FREIGHT_COLLECT_RULE,
+    CONTAINER_LINE_RULE,
     ("DESTINATION LOCAL CHARGES / D/O", [
         re.compile(r"DESTINATION\s+LOCAL\s+CHARGES?\s*:?\s*(?:D\s*/\s*O\s*:?[^\n]*)?", re.I),
     ]),
