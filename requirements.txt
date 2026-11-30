@@ -1,0 +1,7 @@
+streamlit>=1.40
+streamlit-cropper>=0.3.0
+streamlit-paste-button
+pandas
+openpyxl
+requests
+pillow
