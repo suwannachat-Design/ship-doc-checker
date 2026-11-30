@@ -1256,9 +1256,7 @@ with st.sidebar:
             api_key = st.secrets.get("GEMINI_API_KEY", "")
         except Exception:
             api_key = ""
-        if api_key:
-            st.success("ใช้ API Key ที่ตั้งไว้ในเครื่องแล้ว")
-        else:
+        if not api_key:
             api_key = st.text_input("Gemini API Key", type="password")
         model = st.text_input(
             "ชื่อ Model", value=model,
