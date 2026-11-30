@@ -320,7 +320,8 @@ EXTRA_PROMPT = {
     ),
     "ids": (
         "container_numbers = JSON array of every container number (4 letters + 7 digits).\n"
-        "seal_numbers = JSON array of every seal number.\n"
+        "seal_numbers = JSON array of every seal number. Seal number ONLY: leave out a container size written "
+        "after it (e.g. for 'ABC12345/40'HC' return 'ABC12345').\n"
         "Use an empty array [] for these two if none are found.\n"
     ),
 }
@@ -569,7 +570,24 @@ def iso6346_ok(num):
     return total % 11 % 10 == int(num[10])
 
 
+# ขนาดตู้ที่มักพ่วงท้ายเลข Seal เช่น "THBR64626/40'HC", "ABC123 40HQ", "XYZ99 20GP"
+CNTR_SIZE_TAIL = re.compile(
+    r"(?:[\s/,\-]+|^)(?:20|40|45)\s*(?:['\u2019`\u00b4\"]\s*(?:HC|HQ|GP|DC|RF|RH|OT|FR|TK|STD)?|(?:HC|HQ|GP|DC|RF|RH|OT|FR|TK|STD|FT))\s*$",
+    re.I,
+)
+
+
+def strip_cntr_size(s):
+    return CNTR_SIZE_TAIL.sub("", str(s or "").strip())
+
+
 def compare_ids(a_list, b_list, is_container, left="SI"):
+    size_cut = False
+    if not is_container:  # Seal: ตัดขนาดตู้ (เช่น /40'HC) ออกก่อนเทียบ ไม่ใช่ส่วนหนึ่งของเลข Seal
+        cut_a = [strip_cntr_size(x) for x in a_list]
+        cut_b = [strip_cntr_size(x) for x in b_list]
+        size_cut = cut_a != [str(x).strip() for x in a_list] or cut_b != [str(x).strip() for x in b_list]
+        a_list, b_list = cut_a, cut_b
     a = sorted({norm_id(x) for x in a_list if norm_id(x)})
     b = sorted({norm_id(x) for x in b_list if norm_id(x)})
     if not a or not b:
@@ -591,6 +609,8 @@ def compare_ids(a_list, b_list, is_container, left="SI"):
             )
             if status == OK:
                 status = NEAR
+    if size_cut:
+        notes.append("ℹ️ ตัดขนาดตู้ที่ต่อท้ายเลข Seal (เช่น /40'HC) ออกก่อนเทียบ เพราะไม่ใช่เลข Seal")
     return status, notes
 
 
@@ -603,14 +623,23 @@ BOILERPLATE = [
 
 
 # ข้อความที่ตั้งใจข้ามการตรวจ: (ชื่อที่แสดงในโน้ต, รูปแบบ regex)
+FREIGHT_COLLECT_RULE = (
+    "FREIGHT COLLECT (เป็นเงื่อนไขการชำระค่าระวาง Term of payment ไม่เกี่ยวกับข้อมูลสินค้า/Marks)",
+    [re.compile(r"\"?\s*FREIGHT\s+COLLECT\s*\"?", re.I)],
+)
+CONTAINER_LINE_RULE = (
+    "CONTAINER NO.: ... (เป็นเลขตู้ ไม่เกี่ยวกับข้อมูลในช่อง Shipping Marks)",
+    [re.compile(
+        r"CONTAINER\s*(?:NO\.?|NUMBER|NOS?\.?)?\s*:?\s*[A-Z]{4}\s?\d{6,7}"
+        r"(?:\s*[/,&]\s*[A-Z]{0,4}\s?\d{4,7}[A-Z0-9]*)*", re.I)],
+)
+
 IGNORE_RULES = [
     ("(TOTAL : ... ONLY)", [
         re.compile(r"\(\s*TOTAL\b[^)]*\)", re.I),                       # อยู่ในวงเล็บ
         re.compile(r"\bTOTAL\s*:?\s*[A-Z0-9\- ]+?\s+ONLY\b\)?", re.I),   # ไม่มีวงเล็บแต่ลงท้ายด้วย ONLY
     ]),
-    ("FREIGHT COLLECT (เป็นเงื่อนไขการชำระค่าระวาง Term of payment ไม่เกี่ยวกับข้อมูลสินค้า)", [
-        re.compile(r"\"?\s*FREIGHT\s+COLLECT\s*\"?", re.I),
-    ]),
+    FREIGHT_COLLECT_RULE,
     ("DESTINATION LOCAL CHARGES / D/O", [
         re.compile(r"DESTINATION\s+LOCAL\s+CHARGES?\s*:?\s*(?:D\s*/\s*O\s*:?[^\n]*)?", re.I),
     ]),
@@ -619,7 +648,8 @@ IGNORE_RULES = [
 
 TOTAL_PATS = IGNORE_RULES[0][1]  # ชุดที่ใช้ข้าม "(TOTAL : ... ONLY)" (ใช้กับช่อง Marks ด้วย)
 FREIGHT_PAT = BOILERPLATE[2]  # FREIGHT PREPAID
-MARKS_SKIP = list(TOTAL_PATS) + [FREIGHT_PAT]
+MARKS_NOTE_RULES = [IGNORE_RULES[0], FREIGHT_COLLECT_RULE, CONTAINER_LINE_RULE]  # ข้ามในช่อง Marks และแสดงโน้ต
+MARKS_SKIP = list(TOTAL_PATS) + [FREIGHT_PAT] + [p for _, pats in MARKS_NOTE_RULES[1:] for p in pats]
 
 
 def strip_pats(text, pats):
@@ -929,8 +959,9 @@ def run_compare(si, bl, strict_desc, opts=(), left="SI"):
         else:  # Shipping Marks: ข้าม "(TOTAL : ... ONLY)" เช่นกัน
             status, notes = compare_field(strip_pats(a, MARKS_SKIP), strip_pats(b, MARKS_SKIP), strict, left)
             ma, mb = mask_ignored(a, only_total=True), mask_ignored(b, only_total=True)
-            if any(p.search(a + "\n" + b) for p in TOTAL_PATS):
-                notes = list(notes) + ["ℹ️ ไม่ได้ตรวจข้อความ: (TOTAL : ... ONLY) ตามที่ตั้งค่าไว้"]
+            skipped = [lb for lb, pats in MARKS_NOTE_RULES if any(p.search(a + "\n" + b) for p in pats)]
+            if skipped:
+                notes = list(notes) + [f"ℹ️ ไม่ได้ตรวจข้อความ: {', '.join(skipped)} ตามที่ตั้งค่าไว้"]
         hl, n_diff = None, 0
         if status in (BAD, NEAR):
             hl, n_diff = highlight_diff(a, b, ma, mb, "bad" if status == BAD else "warn")
