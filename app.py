@@ -663,6 +663,19 @@ IGNORE_RULES = [
 ]
 
 
+# น้ำหนัก + ปริมาตรรวมที่พิมพ์ติดอยู่ในช่อง Description เช่น "SAID TO CONTAIN 1142.860KGM 1.9360M3"
+# แอปเทียบสองค่านี้ในหัวข้อ G.W./CBM อยู่แล้ว จึงข้ามในช่อง Description (ใช้เมื่อเปิดตัวเลือกตรวจน้ำหนัก)
+_W_UNIT = r"(?:KGS?|KGM|KILOS?|LBS?|MT)"
+_V_UNIT = r"(?:CBM|CUM|M3|M\u00b3|M\s*3)"
+_NUM = r"\d[\d,]*(?:\.\d+)?"
+WEIGHT_VOL_RULE = (
+    "น้ำหนัก/CBM รวมที่พิมพ์ในช่อง Description (ตรวจแยกในหัวข้อ G.W. และ CBM แล้ว)",
+    [re.compile(
+        r"(?:" + _NUM + r"\s*" + _W_UNIT + r"\b[\s,/;&]*" + _NUM + r"\s*" + _V_UNIT + r"\b"
+        r"|" + _NUM + r"\s*" + _V_UNIT + r"\b[\s,/;&]*" + _NUM + r"\s*" + _W_UNIT + r"\b)", re.I)],
+)
+
+
 TOTAL_PATS = IGNORE_RULES[0][1]  # ชุดที่ใช้ข้าม "(TOTAL : ... ONLY)" (ใช้กับช่อง Marks ด้วย)
 FREIGHT_PAT = BOILERPLATE[2]  # FREIGHT PREPAID
 MARKS_NOTE_RULES = [IGNORE_RULES[0], FREIGHT_COLLECT_RULE, CONTAINER_LINE_RULE]  # ข้ามในช่อง Marks และแสดงโน้ต
@@ -676,16 +689,16 @@ def strip_pats(text, pats):
     return text
 
 
-def ignored_labels(*texts):
+def ignored_labels(*texts, extra_rules=()):
     """คืนชื่อรายการที่ถูกข้าม (มีอยู่ในเอกสารฝั่งใดฝั่งหนึ่ง) ไว้แสดงเป็นโน้ต"""
     joined = "\n".join(str(t or "") for t in texts)
-    return [label for label, pats in IGNORE_RULES if any(p.search(joined) for p in pats)]
+    return [label for label, pats in list(IGNORE_RULES) + list(extra_rules) if any(p.search(joined) for p in pats)]
 
 
-def strip_boilerplate(text):
+def strip_boilerplate(text, extra_rules=()):
     """ตัดข้อความมาตรฐานของสายเรือและข้อความที่ตั้งใจข้ามออกก่อนเปรียบเทียบ (ไม่กระทบข้อความที่แสดง)"""
     text = str(text or "")
-    for pat in BOILERPLATE + [p for _, pats in IGNORE_RULES for p in pats]:
+    for pat in BOILERPLATE + [p for _, pats in list(IGNORE_RULES) + list(extra_rules) for p in pats]:
         text = pat.sub(" ", text)
     return text
 
@@ -801,13 +814,13 @@ def compare_pkg_field(a, b, left="SI"):
     return OK, []
 
 
-def mask_ignored(text, strip_pkg=False, only_total=False):
+def mask_ignored(text, strip_pkg=False, only_total=False, extra_rules=()):
     """เหมือน strip_boilerplate แต่แทนที่ด้วยช่องว่างความยาวเท่าเดิม เพื่อให้ตำแหน่งตัวอักษรตรงกับข้อความที่แสดง"""
     text = str(text or "")
     if only_total:
         pats = MARKS_SKIP
     else:
-        pats = BOILERPLATE + [p for _, pats_ in IGNORE_RULES for p in pats_] + ([PKG_LINE] if strip_pkg else [])
+        pats = BOILERPLATE + [p for _, pats_ in list(IGNORE_RULES) + list(extra_rules) for p in pats_] + ([PKG_LINE] if strip_pkg else [])
     for pat in pats:
         text = pat.sub(lambda m: " " * len(m.group()), text)
     return text
@@ -966,9 +979,11 @@ def run_compare(si, bl, strict_desc, opts=(), left="SI"):
                 a_cmp, b_cmp = split_pkg(a)[1], split_pkg(b)[1]
             else:
                 a_cmp, b_cmp = a, b
-            status, notes = compare_field(strip_boilerplate(a_cmp), strip_boilerplate(b_cmp), strict, left)
-            ma, mb = mask_ignored(a, "pkgs" in opts), mask_ignored(b, "pkgs" in opts)
-            skipped = ignored_labels(a, b)
+            extra = (WEIGHT_VOL_RULE,) if "weights" in opts else ()
+            status, notes = compare_field(strip_boilerplate(a_cmp, extra), strip_boilerplate(b_cmp, extra), strict, left)
+            ma = mask_ignored(a, "pkgs" in opts, extra_rules=extra)
+            mb = mask_ignored(b, "pkgs" in opts, extra_rules=extra)
+            skipped = ignored_labels(a, b, extra_rules=extra)
             if skipped:
                 notes = list(notes) + [
                     f"ℹ️ ไม่ได้ตรวจข้อความ: {', '.join(skipped)} ตามที่ตั้งค่าไว้ ถ้าต้องการเช็กให้ดูด้วยตา"
